@@ -557,6 +557,7 @@ define([
                     Common.Gateway.on('refreshfile',                                _.bind(this.onRefreshFile, this));
                     this.api.asc_registerCallback('asc_onRequestRefreshFile',       _.bind(this.onRequestRefreshFile, this));
                 }
+                Common.Gateway.on('internalcommand', _.bind(this.onVeritlyCommand, this));
 
                 this.isFrameClosed = (this.appOptions.isEditDiagram || this.appOptions.isEditMailMerge || this.appOptions.isEditOle);
                 Common.Controllers.Desktop.init(this.appOptions);
@@ -987,8 +988,13 @@ define([
             },
 
             onDocumentContentReady: function() {
-                if (this._isDocReady)
+                if (this._isDocReady) {
+                    if (this._veritlyOpening) {
+                        this._veritlyOpening = false;
+                        Common.Gateway.internalMessage('veritly:opened', {});
+                    }
                     return;
+                }
 
                 Common.Gateway.internalMessage('documentReady', {});
 
@@ -3818,62 +3824,72 @@ define([
                 console.log('Trying to refresh file');
             },
 
-            onRefreshFile: function(data) {
-                if (data) {
-                    var docInfo = new Asc.asc_CDocInfo();
-                    if (data.document) {
-                        docInfo.put_Id(data.document.key);
-                        docInfo.put_Url(data.document.url);
-                        docInfo.put_Title(data.document.title);
-                        if (data.document.title) {
-                            //Common.Gateway.metaChange({title: data.document.title});
-                            this.headerView && this.headerView.setDocumentCaption(data.document.title);
-                            this.updateWindowTitle(true);
-                            this.appOptions.spreadsheet.title = data.document.title;
-                        }
-                        data.document.referenceData && docInfo.put_ReferenceData(data.document.referenceData);
+            onVeritlyCommand: function(data) {
+                if (!data || data.command !== 'veritly:park' && data.command !== 'veritly:open')
+                    return;
+                if (data.command === 'veritly:park') {
+                    if (!this._veritlyParked) {
+                        this.api.asc_CloseFile();
+                        this.api.CoAuthoringApi.disconnect(AscCommon.c_oCloseCode.quiet);
+                        this._veritlyParked = true;
                     }
-                    if (data.editorConfig) {
-                        docInfo.put_CallbackUrl(data.editorConfig.callbackUrl);
-                    }
-                    if (data.token)
-                        docInfo.put_Token(data.token);
-
-                    var _user = new Asc.asc_CUserInfo(); // change for guest!!
-                    _user.put_Id(this.appOptions.user.id);
-                    _user.put_FullName(this.appOptions.user.fullname);
-                    _user.put_IsAnonymousUser(!!this.appOptions.user.anonymous);
-                    docInfo.put_UserInfo(_user);
-
-                    var _options = $.extend({}, this.appOptions.spreadsheet.options, this.editorConfig.actionLink || {});
-                    docInfo.put_Options(_options);
-
-                    docInfo.put_Format(this.appOptions.spreadsheet.fileType);
-                    docInfo.put_Lang(this.editorConfig.lang);
-                    docInfo.put_Mode(this.editorConfig.mode);
-                    docInfo.put_Permissions(this.appOptions.spreadsheet.permissions);
-                    docInfo.put_DirectUrl(data.document && data.document.directUrl ? data.document.directUrl : this.appOptions.spreadsheet.directUrl);
-                    docInfo.put_VKey(data.document && data.document.vkey ?  data.document.vkey : this.appOptions.spreadsheet.vkey);
-                    docInfo.put_EncryptedInfo(data.editorConfig && data.editorConfig.encryptionKeys ? data.editorConfig.encryptionKeys : this.editorConfig.encryptionKeys);
-
-                    var enable = !this.editorConfig.customization || (this.editorConfig.customization.macros!==false);
-                    docInfo.asc_putIsEnabledMacroses(!!enable);
-                    enable = !this.editorConfig.customization || (this.editorConfig.customization.plugins!==false);
-                    docInfo.asc_putIsEnabledPlugins(!!enable);
-
-                    if (this.editorConfig.customization) {
-                        if (this.editorConfig.customization.showVerticalScroll!==undefined && this.editorConfig.customization.showVerticalScroll!==null)
-                            docInfo.asc_putShowVerticalScroll(this.editorConfig.customization.showVerticalScroll);
-                        if (this.editorConfig.customization.showHorizontalScroll!==undefined && this.editorConfig.customization.showHorizontalScroll!==null)
-                            docInfo.asc_putShowHorizontalScroll(this.editorConfig.customization.showHorizontalScroll);
-                    }
-
-                    var coEditMode = !(this.editorConfig.coEditing && typeof this.editorConfig.coEditing == 'object') ? 'fast' : // fast by default
-                            this.editorConfig.mode === 'view' && this.editorConfig.coEditing.change!==false ? 'fast' : // if can change mode in viewer - set fast for using live viewer
-                            this.editorConfig.coEditing.mode || 'fast';
-                    docInfo.put_CoEditingMode(coEditMode);
-                    this.api.asc_refreshFile(docInfo);
+                    return;
                 }
+                this.onRefreshFile(data.data, this._veritlyParked);
+            },
+
+            onRefreshFile: function(data, reopen) {
+                if (!data || !data.document || !data.editorConfig)
+                    throw new Error('A complete editor configuration is required to refresh a file');
+
+                var document = data.document,
+                    config = data.editorConfig,
+                    docInfo = new Asc.asc_CDocInfo(),
+                    user = new Asc.asc_CUserInfo(),
+                    options = $.extend({}, document.options, config.actionLink || {}),
+                    coEditMode = !(config.coEditing && typeof config.coEditing == 'object') ? 'fast' :
+                        config.mode === 'view' && config.coEditing.change!==false ? 'fast' :
+                        config.coEditing.mode || 'fast',
+                    enable;
+
+                user.put_Id(config.user.id);
+                user.put_FullName(config.user.name);
+                user.put_IsAnonymousUser(false);
+                docInfo.put_Id(document.key);
+                docInfo.put_Url(document.url);
+                docInfo.put_Title(document.title);
+                docInfo.put_ReferenceData(document.referenceData);
+                docInfo.put_CallbackUrl(config.callbackUrl);
+                docInfo.put_Token(data.token);
+                docInfo.put_UserInfo(user);
+                docInfo.put_Options(options);
+                docInfo.put_Format(document.fileType);
+                docInfo.put_Lang(config.lang);
+                docInfo.put_Mode(config.mode);
+                docInfo.put_Permissions(document.permissions);
+                docInfo.put_DirectUrl(document.directUrl);
+                docInfo.put_VKey(document.vkey);
+                docInfo.put_EncryptedInfo(config.encryptionKeys);
+                enable = !config.customization || config.customization.macros!==false;
+                docInfo.asc_putIsEnabledMacroses(!!enable);
+                enable = !config.customization || config.customization.plugins!==false;
+                docInfo.asc_putIsEnabledPlugins(!!enable);
+                if (config.customization) {
+                    if (config.customization.showVerticalScroll!==undefined && config.customization.showVerticalScroll!==null)
+                        docInfo.asc_putShowVerticalScroll(config.customization.showVerticalScroll);
+                    if (config.customization.showHorizontalScroll!==undefined && config.customization.showHorizontalScroll!==null)
+                        docInfo.asc_putShowHorizontalScroll(config.customization.showHorizontalScroll);
+                }
+                docInfo.put_CoEditingMode(coEditMode);
+
+                this.appOptions.spreadsheet = document;
+                this.permissions = $.extend({}, document.permissions);
+                this.editorConfig = $.extend({}, this.editorConfig, config);
+                this._veritlyParked = false;
+                this._veritlyOpening = true;
+                this.headerView && this.headerView.setDocumentCaption(document.title);
+                this.updateWindowTitle(true);
+                reopen ? this.api.reopenFileWithReconnection(docInfo) : this.api.asc_refreshFile(docInfo);
             },
 
             onSaveDocumentBinary: function(data) {
