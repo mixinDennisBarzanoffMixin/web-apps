@@ -2020,6 +2020,8 @@ define([
 
             onDocumentModifiedChanged: function() {
                 var isModified = this.api.asc_isDocumentCanSave();
+                if (isModified)
+                    Common.Gateway.internalMessage('veritly:changed', {});
                 if (this._state.isDocModified !== isModified) {
                     this._isDocReady && Common.Gateway.setDocumentModified(this.api.isDocumentModified());
                 }

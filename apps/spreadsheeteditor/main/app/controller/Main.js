@@ -2481,6 +2481,8 @@ define([
 
             onDocumentModifiedChanged: function(change) {
                 this.updateWindowTitle(change);
+                if (change)
+                    Common.Gateway.internalMessage('veritly:changed', {});
                 if (this._state.isDocModified !== change) {
                     this._isDocReady && Common.Gateway.setDocumentModified(change);
                 }
