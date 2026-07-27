@@ -842,9 +842,14 @@ define([
         },
 
         runAutoStartPlugins: function() {
-            if (this.autostart && this.autostart.length > 0) {
-                this.api.asc_pluginRun(this.autostart.shift(), 0, '');
-            }
+            if (!this.autostart || this.autostart.length === 0)
+                return;
+
+            var guid = this.autostart.shift(),
+                plugin = this.getApplication().getCollection('Common.Collections.Plugins').findWhere({guid: guid});
+            this.api.asc_pluginRun(guid, 0, '');
+            if (plugin && plugin.get('isSystem'))
+                this.runAutoStartPlugins();
         },
 
         resetPluginsList: function() {
