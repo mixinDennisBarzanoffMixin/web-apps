@@ -297,6 +297,7 @@ Common.UI.LayoutManager = new(function() {
                                 guid: plugin.guid,
                                 tabid: tab.id,
                                 separator: item.separator,
+                                after: item.after,
                                 hint: item.hint || '',
                                 lock: item.lockInViewMode ? [_set.customLock, _set.viewMode, _set.previewReviewMode, _set.viewFormMode, _set.docLockView, _set.docLockForms, _set.docLockComments, _set.selRangeEdit, _set.editFormula ] : [_set.customLock],
                                 dataHint: '1',

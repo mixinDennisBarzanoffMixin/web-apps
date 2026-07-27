@@ -250,6 +250,7 @@ define([
 
             me.toolbar.on('render:before', function (cmp) {
             });
+            me.toolbar.on('render:after', _.bind(me.onPluginToolbarReady, me));
 
             Common.NotificationCenter.on('app:ready', me.onAppReady.bind(me));
             Common.NotificationCenter.on('app:face', me.onAppShowed.bind(me));
@@ -4303,6 +4304,10 @@ define([
             }
         },
         onPluginToolbarMenu: function(data) {
+            if (!this._isDocReady || !this._pluginToolbarReady) {
+                this._state.customPluginToolbar = (this._state.customPluginToolbar || []).concat([{data: data, update: false}]);
+                return;
+            }
             var api = this.api;
             this.toolbar && Array.prototype.push.apply(this.toolbar.lockControls, Common.UI.LayoutManager.addCustomControls(this.toolbar, data, function(guid, value, pressed) {
                 api && api.onPluginToolbarMenuItemClick(guid, value, pressed);
@@ -4321,10 +4326,33 @@ define([
         },
 
         onPluginUpdateToolbarMenu: function(data) {
+            if (!this._isDocReady || !this._pluginToolbarReady) {
+                this._state.customPluginToolbar = (this._state.customPluginToolbar || []).concat([{data: data, update: true}]);
+                return;
+            }
             var api = this.api;
             this.toolbar && Array.prototype.push.apply(this.toolbar.lockControls, Common.UI.LayoutManager.addCustomControls(this.toolbar, data, function(guid, value, pressed) {
                 api && api.onPluginToolbarMenuItemClick(guid, value, pressed);
             }, true));
+        },
+
+        onPluginToolbarReady: function() {
+            this._pluginToolbarReady = true;
+            this.flushPluginToolbar();
+        },
+
+        flushPluginToolbar: function() {
+            if (!this._isDocReady || !this._pluginToolbarReady || !this._state.customPluginToolbar)
+                return;
+            var me = this,
+                plugins = this._state.customPluginToolbar;
+            this._state.customPluginToolbar = null;
+            plugins.forEach(function(plugin) {
+                if (plugin.update)
+                    me.onPluginUpdateToolbarMenu(plugin.data);
+                else
+                    me.onPluginToolbarMenu(plugin.data);
+            });
         },
 
         onDocumentReady: function() {
@@ -4334,6 +4362,7 @@ define([
                 me.onPluginToolbarCustomMenuItems(plugin.action, plugin.data);
             });
             this._state.customPluginData = null;
+            this.flushPluginToolbar();
             
             if(this.mode.isPDFForm) {
                 const formsTabView = this.getApplication().getController('FormsTab').getView();

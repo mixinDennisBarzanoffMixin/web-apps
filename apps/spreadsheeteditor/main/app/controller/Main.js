@@ -234,6 +234,8 @@ define([
                 this.api.asc_registerCallback('asc_onMeta',                  _.bind(this.onMeta, this));
                 this.api.asc_registerCallback('asc_onSpellCheckInit',        _.bind(this.loadLanguages, this));
                 this.api.asc_registerCallback('asc_onFrameEditorReady',        _.bind(this.onFrameEditorReady, this));
+                this.api.asc_registerCallback('asc_onVeritlyChartProjection', _.bind(this.onVeritlyChartProjection, this));
+                this.api.asc_registerCallback('asc_onVeritlyTool',             _.bind(this.onVeritlyTool, this));
                 Common.NotificationCenter.on('api:disconnect',               _.bind(this.onCoAuthoringDisconnect, this));
                 Common.NotificationCenter.on('goback',                       _.bind(this.goBack, this));
                 Common.NotificationCenter.on('suggest',                         _.bind(this.onSuggest, this));
@@ -247,6 +249,7 @@ define([
                 Common.NotificationCenter.on('protect:check',                _.bind(this.checkProtectedRange, this));
                 Common.NotificationCenter.on('editing:disable',              _.bind(this.onEditingDisable, this));
                 Common.NotificationCenter.on('showerror',                    _.bind(this.onError, this));
+                Common.NotificationCenter.on('plugins:ready',                _.bind(this.onVeritlyPluginsReady, this));
 
                 this.stackLongActions = new Common.IrregularStack({
                     strongCompare   : this._compareActionStrong,
@@ -546,6 +549,7 @@ define([
                     Common.Gateway.on('refreshfile',                                _.bind(this.onRefreshFile, this));
                     this.api.asc_registerCallback('asc_onRequestRefreshFile',       _.bind(this.onRequestRefreshFile, this));
                 }
+                Common.Gateway.on('internalcommand', _.bind(this.onVeritlyCommand, this));
 
                 this.isFrameClosed = (this.appOptions.isEditDiagram || this.appOptions.isEditMailMerge || this.appOptions.isEditOle);
                 Common.Controllers.Desktop.init(this.appOptions);
@@ -976,8 +980,27 @@ define([
             },
 
             onDocumentContentReady: function() {
-                if (this._isDocReady)
+                console.info('[veritly-onlyoffice:editor]', 'spreadsheet content ready', {
+                    alreadyReady: this._isDocReady,
+                    opening: this._veritlyOpening,
+                    parked: this._veritlyParked,
+                    permissions: this._isPermissionsInited,
+                    serverVersion: this._veritlyServerVersion,
+                    webVersion: this.getApplication().getController('LeftMenu').leftMenu.getMenu('about').txtVersionNum,
+                    formulaMode: !!this.getApplication().getController('FormulaDialog').mode,
+                    reviewMode: !!this.getApplication().getController('Common.Controllers.ReviewChanges').appConfig
+                });
+                if (this._isDocReady) {
+                    if (this._veritlyOpening) {
+                        this._veritlyOpening = false;
+                        if (this._veritlyPluginOptions) {
+                            this.api.setPluginsOptions(this._veritlyPluginOptions);
+                            this._veritlyPluginOptions = undefined;
+                        }
+                        Common.Gateway.internalMessage('veritly:opened', {});
+                    }
                     return;
+                }
 
                 Common.Gateway.internalMessage('documentReady', {});
 
@@ -1402,6 +1425,14 @@ define([
 
             onEditorPermissions: function(params) {
                 var licType = params ? params.asc_getLicenseType() : Asc.c_oLicenseResult.Error;
+                this._veritlyServerVersion = params && params.asc_getBuildVersion();
+                console.info('[veritly-onlyoffice:editor]', 'spreadsheet permissions received', {
+                    serverVersion: this._veritlyServerVersion,
+                    webVersion: this.getApplication().getController('LeftMenu').leftMenu.getMenu('about').txtVersionNum,
+                    compareVersions: !!window.compareVersions,
+                    ready: this._isDocReady,
+                    permissions: this._isPermissionsInited
+                });
                 if ( params && !(this.appOptions.isEditDiagram || this.appOptions.isEditMailMerge || this.appOptions.isEditOle)) {
                     if (Asc.c_oLicenseResult.Expired === licType || Asc.c_oLicenseResult.Error === licType || Asc.c_oLicenseResult.ExpiredTrial === licType ||
                         Asc.c_oLicenseResult.NotBefore === licType || Asc.c_oLicenseResult.ExpiredLimited === licType) {
@@ -2461,6 +2492,8 @@ define([
 
             onDocumentModifiedChanged: function(change) {
                 this.updateWindowTitle(change);
+                if (change)
+                    Common.Gateway.internalMessage('veritly:changed', {});
                 if (this._state.isDocModified !== change) {
                     this._isDocReady && Common.Gateway.setDocumentModified(change);
                 }
@@ -3803,62 +3836,161 @@ define([
                 console.log('Trying to refresh file');
             },
 
-            onRefreshFile: function(data) {
-                if (data) {
-                    var docInfo = new Asc.asc_CDocInfo();
-                    if (data.document) {
-                        docInfo.put_Id(data.document.key);
-                        docInfo.put_Url(data.document.url);
-                        docInfo.put_Title(data.document.title);
-                        if (data.document.title) {
-                            //Common.Gateway.metaChange({title: data.document.title});
-                            this.headerView && this.headerView.setDocumentCaption(data.document.title);
-                            this.updateWindowTitle(true);
-                            this.appOptions.spreadsheet.title = data.document.title;
+            onVeritlyCommand: function(data) {
+                console.info('[veritly-onlyoffice:editor]', 'spreadsheet service command received', {
+                    command: data && data.command,
+                    parked: this._veritlyParked,
+                    ready: this._isDocReady
+                });
+                if (!data || data.command !== 'veritly:park' && data.command !== 'veritly:open' &&
+                    data.command !== 'veritly:project' && data.command !== 'veritly:tool')
+                    return;
+                if (data.command === 'veritly:tool') {
+                    if (!this._veritlyPluginsReady) {
+                        if (this._veritlyPendingCommand) {
+                            Common.Gateway.internalMessage('veritly:tooled', {
+                                ok: false,
+                                error: 'ONLYOFFICE already has a pending editor tool'
+                            });
+                            return;
                         }
-                        data.document.referenceData && docInfo.put_ReferenceData(data.document.referenceData);
+                        this._veritlyPendingCommand = data;
+                        return;
                     }
-                    if (data.editorConfig) {
-                        docInfo.put_CallbackUrl(data.editorConfig.callbackUrl);
+                    if (!window.g_asc_plugins) {
+                        Common.Gateway.internalMessage('veritly:tooled', {
+                            ok: false,
+                            error: 'ONLYOFFICE plugin host is unavailable'
+                        });
+                        return;
                     }
-                    if (data.token)
-                        docInfo.put_Token(data.token);
-
-                    var _user = new Asc.asc_CUserInfo(); // change for guest!!
-                    _user.put_Id(this.appOptions.user.id);
-                    _user.put_FullName(this.appOptions.user.fullname);
-                    _user.put_IsAnonymousUser(!!this.appOptions.user.anonymous);
-                    docInfo.put_UserInfo(_user);
-
-                    var _options = $.extend({}, this.appOptions.spreadsheet.options, this.editorConfig.actionLink || {});
-                    docInfo.put_Options(_options);
-
-                    docInfo.put_Format(this.appOptions.spreadsheet.fileType);
-                    docInfo.put_Lang(this.editorConfig.lang);
-                    docInfo.put_Mode(this.editorConfig.mode);
-                    docInfo.put_Permissions(this.appOptions.spreadsheet.permissions);
-                    docInfo.put_DirectUrl(data.document && data.document.directUrl ? data.document.directUrl : this.appOptions.spreadsheet.directUrl);
-                    docInfo.put_VKey(data.document && data.document.vkey ?  data.document.vkey : this.appOptions.spreadsheet.vkey);
-                    docInfo.put_EncryptedInfo(data.editorConfig && data.editorConfig.encryptionKeys ? data.editorConfig.encryptionKeys : this.editorConfig.encryptionKeys);
-
-                    var enable = !this.editorConfig.customization || (this.editorConfig.customization.macros!==false);
-                    docInfo.asc_putIsEnabledMacroses(!!enable);
-                    enable = !this.editorConfig.customization || (this.editorConfig.customization.plugins!==false);
-                    docInfo.asc_putIsEnabledPlugins(!!enable);
-
-                    if (this.editorConfig.customization) {
-                        if (this.editorConfig.customization.showVerticalScroll!==undefined && this.editorConfig.customization.showVerticalScroll!==null)
-                            docInfo.asc_putShowVerticalScroll(this.editorConfig.customization.showVerticalScroll);
-                        if (this.editorConfig.customization.showHorizontalScroll!==undefined && this.editorConfig.customization.showHorizontalScroll!==null)
-                            docInfo.asc_putShowHorizontalScroll(this.editorConfig.customization.showHorizontalScroll);
-                    }
-
-                    var coEditMode = !(this.editorConfig.coEditing && typeof this.editorConfig.coEditing == 'object') ? 'fast' : // fast by default
-                            this.editorConfig.mode === 'view' && this.editorConfig.coEditing.change!==false ? 'fast' : // if can change mode in viewer - set fast for using live viewer
-                            this.editorConfig.coEditing.mode || 'fast';
-                    docInfo.put_CoEditingMode(coEditMode);
-                    this.api.asc_refreshFile(docInfo);
+                    window.g_asc_plugins.onPluginEvent('onVeritlyTool', data.data);
+                    return;
                 }
+                if (data.command === 'veritly:project') {
+                    if (!this._veritlyPluginsReady) {
+                        if (this._veritlyPendingCommand) {
+                            Common.Gateway.internalMessage('veritly:projected', {
+                                ok: false,
+                                error: 'ONLYOFFICE already has a pending chart projection'
+                            });
+                            return;
+                        }
+                        this._veritlyPendingCommand = data;
+                        return;
+                    }
+                    console.info('[veritly-onlyoffice:editor]', 'spreadsheet chart projection requested', {
+                        parked: this._veritlyParked,
+                        ready: this._isDocReady,
+                        key: this.api.documentId
+                    });
+                    if (!window.g_asc_plugins) {
+                        Common.Gateway.internalMessage('veritly:projected', {
+                            ok: false,
+                            key: this.api.documentId,
+                            error: 'ONLYOFFICE plugin host is unavailable'
+                        });
+                        return;
+                    }
+                    window.g_asc_plugins.onPluginEvent('onVeritlyProjectionFlush');
+                    return;
+                }
+                if (data.command === 'veritly:park') {
+                    if (!this._veritlyParked) {
+                        this.api.asc_CloseFile();
+                        this.api.CoAuthoringApi.disconnect(AscCommon.c_oCloseCode.quiet);
+                        this._veritlyParked = true;
+                    }
+                    return;
+                }
+                this.onRefreshFile(data.data, this._veritlyParked);
+            },
+
+            onVeritlyPluginsReady: function() {
+                this._veritlyPluginsReady = true;
+                var pending = this._veritlyPendingCommand;
+                this._veritlyPendingCommand = undefined;
+                if (pending)
+                    this.onVeritlyCommand(pending);
+            },
+
+            onVeritlyChartProjection: function(data) {
+                console.info('[veritly-onlyoffice:editor]', 'spreadsheet chart projection completed', data);
+                Common.Gateway.internalMessage('veritly:projected', data || {
+                    ok: false,
+                    error: 'Chart projection did not return a result'
+                });
+            },
+
+            onVeritlyTool: function(data) {
+                console.info('[veritly-onlyoffice:editor]', 'native Office API tool completed', data);
+                if (!data || data.ok === false) {
+                    Common.Gateway.internalMessage('veritly:tooled', data || {
+                        ok: false,
+                        error: 'ONLYOFFICE tool did not return a result'
+                    });
+                    return;
+                }
+                Common.Gateway.internalMessage('veritly:tooled', data);
+            },
+
+            onRefreshFile: function(data, reopen) {
+                if (!data || !data.document || !data.editorConfig)
+                    throw new Error('A complete editor configuration is required to refresh a file');
+
+                var document = data.document,
+                    config = data.editorConfig,
+                    docInfo = new Asc.asc_CDocInfo(),
+                    user = new Asc.asc_CUserInfo(),
+                    options = $.extend({}, document.options, config.actionLink || {}),
+                    coEditMode = !(config.coEditing && typeof config.coEditing == 'object') ? 'fast' :
+                        config.mode === 'view' && config.coEditing.change!==false ? 'fast' :
+                        config.coEditing.mode || 'fast',
+                    enable;
+
+                user.put_Id(config.user.id);
+                user.put_FullName(config.user.name);
+                user.put_IsAnonymousUser(false);
+                docInfo.put_Id(document.key);
+                docInfo.put_Url(document.url);
+                docInfo.put_Title(document.title);
+                docInfo.put_ReferenceData(document.referenceData);
+                docInfo.put_CallbackUrl(config.callbackUrl);
+                docInfo.put_Token(data.token);
+                docInfo.put_UserInfo(user);
+                docInfo.put_Options(options);
+                docInfo.put_Format(document.fileType);
+                docInfo.put_Lang(config.lang);
+                docInfo.put_Mode(config.mode);
+                docInfo.put_Permissions(document.permissions);
+                docInfo.put_DirectUrl(document.directUrl);
+                docInfo.put_VKey(document.vkey);
+                docInfo.put_EncryptedInfo(config.encryptionKeys);
+                enable = !config.customization || config.customization.macros!==false;
+                docInfo.asc_putIsEnabledMacroses(!!enable);
+                enable = !config.customization || config.customization.plugins!==false;
+                docInfo.asc_putIsEnabledPlugins(!!enable);
+                if (config.customization) {
+                    if (config.customization.showVerticalScroll!==undefined && config.customization.showVerticalScroll!==null)
+                        docInfo.asc_putShowVerticalScroll(config.customization.showVerticalScroll);
+                    if (config.customization.showHorizontalScroll!==undefined && config.customization.showHorizontalScroll!==null)
+                        docInfo.asc_putShowHorizontalScroll(config.customization.showHorizontalScroll);
+                }
+                docInfo.put_CoEditingMode(coEditMode);
+
+                this.appOptions.spreadsheet = document;
+                this.permissions = $.extend({}, document.permissions);
+                this.editorConfig = $.extend({}, this.editorConfig, config);
+                this._veritlyPluginOptions = config.plugins && config.plugins.options;
+                if (this._veritlyPluginOptions) {
+                    this.api.setPluginsOptions(this._veritlyPluginOptions);
+                    this._veritlyPluginOptions = undefined;
+                }
+                this._veritlyParked = false;
+                this._veritlyOpening = true;
+                this.headerView && this.headerView.setDocumentCaption(document.title);
+                this.updateWindowTitle(true);
+                reopen ? this.api.reopenFileWithReconnection(docInfo) : this.api.asc_refreshFile(docInfo);
             },
 
             onSaveDocumentBinary: function(data) {
