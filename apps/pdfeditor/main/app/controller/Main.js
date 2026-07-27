@@ -1021,6 +1021,11 @@ define([
             },
 
             onDocumentContentReady: function() {
+                console.info('[veritly-onlyoffice:editor]', 'PDF content ready', {
+                    alreadyReady: this._isDocReady,
+                    opening: this._veritlyOpening,
+                    parked: this._veritlyParked
+                });
                 if (this._isDocReady) {
                     if (this._veritlyOpening) {
                         this._veritlyOpening = false;
@@ -2775,6 +2780,11 @@ define([
             },
 
             onVeritlyCommand: function(data) {
+                console.info('[veritly-onlyoffice:editor]', 'PDF service command received', {
+                    command: data && data.command,
+                    parked: this._veritlyParked,
+                    ready: this._isDocReady
+                });
                 if (!data || data.command !== 'veritly:park' && data.command !== 'veritly:open')
                     return;
                 if (data.command === 'veritly:park') {

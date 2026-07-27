@@ -804,6 +804,13 @@ define([
                     }
                     added && added.forEach(function(button, index) {
                         var _groups, _group;
+                        var $after = button.options.after ? $panel.find(button.options.after).first().closest('.btn-slot') : $();
+                        if ($after.length) {
+                            var $anchored = $('<span class="btn-slot text x-huge ' + (!(button.options.caption || '').trim() ? 'nocaption ' : ' ') + compactcls + '"></span>');
+                            $after.after($anchored);
+                            button.render($anchored);
+                            return;
+                        }
                         if ($morepanel) {
                             _groups = $morepanel.children().filter('.group');
                             if (_groups.length>0) {

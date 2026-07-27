@@ -244,6 +244,8 @@ define([
                 this.api.asc_registerCallback('asc_onMeta',                  _.bind(this.onMeta, this));
                 this.api.asc_registerCallback('asc_onSpellCheckInit',        _.bind(this.loadLanguages, this));
                 this.api.asc_registerCallback('asc_onFrameEditorReady',        _.bind(this.onFrameEditorReady, this));
+                this.api.asc_registerCallback('asc_onVeritlyChartProjection', _.bind(this.onVeritlyChartProjection, this));
+                this.api.asc_registerCallback('asc_onVeritlyTool',             _.bind(this.onVeritlyTool, this));
                 Common.NotificationCenter.on('api:disconnect',               _.bind(this.onCoAuthoringDisconnect, this));
                 Common.NotificationCenter.on('goback',                       _.bind(this.goBack, this));
                 Common.NotificationCenter.on('suggest',                         _.bind(this.onSuggest, this));
@@ -257,6 +259,7 @@ define([
                 Common.NotificationCenter.on('protect:check',                _.bind(this.checkProtectedRange, this));
                 Common.NotificationCenter.on('editing:disable',              _.bind(this.onEditingDisable, this));
                 Common.NotificationCenter.on('showerror',                    _.bind(this.onError, this));
+                Common.NotificationCenter.on('plugins:ready',                _.bind(this.onVeritlyPluginsReady, this));
 
                 this.stackLongActions = new Common.IrregularStack({
                     strongCompare   : this._compareActionStrong,
@@ -988,9 +991,18 @@ define([
             },
 
             onDocumentContentReady: function() {
+                console.info('[veritly-onlyoffice:editor]', 'spreadsheet content ready', {
+                    alreadyReady: this._isDocReady,
+                    opening: this._veritlyOpening,
+                    parked: this._veritlyParked
+                });
                 if (this._isDocReady) {
                     if (this._veritlyOpening) {
                         this._veritlyOpening = false;
+                        if (this._veritlyPluginOptions) {
+                            this.api.setPluginsOptions(this._veritlyPluginOptions);
+                            this._veritlyPluginOptions = undefined;
+                        }
                         Common.Gateway.internalMessage('veritly:opened', {});
                     }
                     return;
@@ -3827,8 +3839,64 @@ define([
             },
 
             onVeritlyCommand: function(data) {
-                if (!data || data.command !== 'veritly:park' && data.command !== 'veritly:open')
+                console.info('[veritly-onlyoffice:editor]', 'spreadsheet service command received', {
+                    command: data && data.command,
+                    parked: this._veritlyParked,
+                    ready: this._isDocReady
+                });
+                if (!data || data.command !== 'veritly:park' && data.command !== 'veritly:open' &&
+                    data.command !== 'veritly:project' && data.command !== 'veritly:tool')
                     return;
+                if (data.command === 'veritly:tool') {
+                    if (!this._veritlyPluginsReady) {
+                        if (this._veritlyPendingCommand) {
+                            Common.Gateway.internalMessage('veritly:tooled', {
+                                ok: false,
+                                error: 'ONLYOFFICE already has a pending editor tool'
+                            });
+                            return;
+                        }
+                        this._veritlyPendingCommand = data;
+                        return;
+                    }
+                    if (!window.g_asc_plugins) {
+                        Common.Gateway.internalMessage('veritly:tooled', {
+                            ok: false,
+                            error: 'ONLYOFFICE plugin host is unavailable'
+                        });
+                        return;
+                    }
+                    window.g_asc_plugins.onPluginEvent('onVeritlyTool', data.data);
+                    return;
+                }
+                if (data.command === 'veritly:project') {
+                    if (!this._veritlyPluginsReady) {
+                        if (this._veritlyPendingCommand) {
+                            Common.Gateway.internalMessage('veritly:projected', {
+                                ok: false,
+                                error: 'ONLYOFFICE already has a pending chart projection'
+                            });
+                            return;
+                        }
+                        this._veritlyPendingCommand = data;
+                        return;
+                    }
+                    console.info('[veritly-onlyoffice:editor]', 'spreadsheet chart projection requested', {
+                        parked: this._veritlyParked,
+                        ready: this._isDocReady,
+                        key: this.api.documentId
+                    });
+                    if (!window.g_asc_plugins) {
+                        Common.Gateway.internalMessage('veritly:projected', {
+                            ok: false,
+                            key: this.api.documentId,
+                            error: 'ONLYOFFICE plugin host is unavailable'
+                        });
+                        return;
+                    }
+                    window.g_asc_plugins.onPluginEvent('onVeritlyProjectionFlush');
+                    return;
+                }
                 if (data.command === 'veritly:park') {
                     if (!this._veritlyParked) {
                         this.api.asc_CloseFile();
@@ -3838,6 +3906,41 @@ define([
                     return;
                 }
                 this.onRefreshFile(data.data, this._veritlyParked);
+            },
+
+            onVeritlyPluginsReady: function() {
+                this._veritlyPluginsReady = true;
+                var pending = this._veritlyPendingCommand;
+                this._veritlyPendingCommand = undefined;
+                if (pending)
+                    this.onVeritlyCommand(pending);
+            },
+
+            onVeritlyChartProjection: function(data) {
+                console.info('[veritly-onlyoffice:editor]', 'spreadsheet chart projection completed', data);
+                if (this._veritlyTool) {
+                    var tool = this._veritlyTool;
+                    this._veritlyTool = undefined;
+                    Common.Gateway.internalMessage('veritly:tooled', data && data.ok === false ? data : tool);
+                    return;
+                }
+                Common.Gateway.internalMessage('veritly:projected', data || {
+                    ok: false,
+                    error: 'Chart projection did not return a result'
+                });
+            },
+
+            onVeritlyTool: function(data) {
+                console.info('[veritly-onlyoffice:editor]', 'native Office API tool completed', data);
+                if (!data || data.ok === false) {
+                    Common.Gateway.internalMessage('veritly:tooled', data || {
+                        ok: false,
+                        error: 'ONLYOFFICE tool did not return a result'
+                    });
+                    return;
+                }
+                this._veritlyTool = data;
+                window.g_asc_plugins.onPluginEvent('onVeritlyProjectionFlush');
             },
 
             onRefreshFile: function(data, reopen) {
@@ -3887,6 +3990,11 @@ define([
                 this.appOptions.spreadsheet = document;
                 this.permissions = $.extend({}, document.permissions);
                 this.editorConfig = $.extend({}, this.editorConfig, config);
+                this._veritlyPluginOptions = config.plugins && config.plugins.options;
+                if (this._veritlyPluginOptions) {
+                    this.api.setPluginsOptions(this._veritlyPluginOptions);
+                    this._veritlyPluginOptions = undefined;
+                }
                 this._veritlyParked = false;
                 this._veritlyOpening = true;
                 this.headerView && this.headerView.setDocumentCaption(document.title);

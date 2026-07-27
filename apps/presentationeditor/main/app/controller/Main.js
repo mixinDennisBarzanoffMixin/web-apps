@@ -900,9 +900,18 @@ define([
             },
 
             onDocumentContentReady: function() {
+                console.info('[veritly-onlyoffice:editor]', 'presentation content ready', {
+                    alreadyReady: this._isDocReady,
+                    opening: this._veritlyOpening,
+                    parked: this._veritlyParked
+                });
                 if (this._isDocReady) {
                     if (this._veritlyOpening) {
                         this._veritlyOpening = false;
+                        if (this._veritlyPluginOptions) {
+                            this.api.setPluginsOptions(this._veritlyPluginOptions);
+                            this._veritlyPluginOptions = undefined;
+                        }
                         this.getApplication().getController('Viewport').onWindowResize();
                         Common.Gateway.internalMessage('veritly:opened', {});
                     }
@@ -2022,6 +2031,10 @@ define([
                 var isModified = this.api.asc_isDocumentCanSave();
                 if (isModified)
                     Common.Gateway.internalMessage('veritly:changed', {});
+                if (!isModified && this._veritlyFlushing) {
+                    this._veritlyFlushing = false;
+                    Common.Gateway.internalMessage('veritly:flushed', {});
+                }
                 if (this._state.isDocModified !== isModified) {
                     this._isDocReady && Common.Gateway.setDocumentModified(this.api.isDocumentModified());
                 }
@@ -2030,6 +2043,10 @@ define([
                 this.disableSaveButton(isModified);
             },
             onDocumentCanSaveChanged: function (isCanSave) {
+                if (!isCanSave && this._veritlyFlushing) {
+                    this._veritlyFlushing = false;
+                    Common.Gateway.internalMessage('veritly:flushed', {});
+                }
                 this.disableSaveButton(isCanSave);
             },
 
@@ -3071,8 +3088,23 @@ define([
             },
 
             onVeritlyCommand: function(data) {
-                if (!data || data.command !== 'veritly:park' && data.command !== 'veritly:open')
+                console.info('[veritly-onlyoffice:editor]', 'presentation service command received', {
+                    command: data && data.command,
+                    parked: this._veritlyParked,
+                    ready: this._isDocReady
+                });
+                if (!data || data.command !== 'veritly:park' && data.command !== 'veritly:open' &&
+                    data.command !== 'veritly:flush')
                     return;
+                if (data.command === 'veritly:flush') {
+                    if (!this.api.asc_isDocumentCanSave()) {
+                        Common.Gateway.internalMessage('veritly:flushed', {});
+                        return;
+                    }
+                    this._veritlyFlushing = true;
+                    this.api.asc_Save();
+                    return;
+                }
                 if (data.command === 'veritly:park') {
                     if (!this._veritlyParked) {
                         this.api.asc_CloseFile();
@@ -3125,6 +3157,7 @@ define([
                 this.document = document;
                 this.permissions = $.extend({}, document.permissions);
                 this.editorConfig = $.extend({}, this.editorConfig, config);
+                this._veritlyPluginOptions = config.plugins && config.plugins.options;
                 this._veritlyParked = false;
                 this._veritlyOpening = true;
                 appHeader.setDocumentCaption(document.title);
