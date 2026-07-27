@@ -3864,7 +3864,13 @@ define([
                         });
                         return;
                     }
-                    window.g_asc_plugins.onPluginEvent('onVeritlyTool', data.data);
+                    var targets = window.g_asc_plugins.onPluginEvent('onVeritlyTool', data.data);
+                    Common.Gateway.internalMessage('veritly:tool-dispatched', {
+                        targets: targets,
+                        initialized: targets.filter(function(guid) {
+                            return window.g_asc_plugins.runnedPluginsMap[guid].isInitReceive;
+                        })
+                    });
                     return;
                 }
                 if (data.command === 'veritly:project') {
