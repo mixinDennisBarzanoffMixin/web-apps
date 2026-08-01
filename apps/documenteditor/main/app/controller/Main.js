@@ -238,6 +238,7 @@ define([
                     this.api.asc_registerCallback('asc_onPrintUrl',                 _.bind(this.onPrintUrl, this));
                     this.api.asc_registerCallback('asc_onMeta',                     _.bind(this.onMeta, this));
                     this.api.asc_registerCallback('asc_onSpellCheckInit',           _.bind(this.loadLanguages, this));
+                    this.api.asc_registerCallback('asc_onVeritlyTool',              _.bind(this.onVeritlyTool, this));
 
                     Common.NotificationCenter.on('api:disconnect',                  _.bind(this.onCoAuthoringDisconnect, this));
                     Common.NotificationCenter.on('goback',                          _.bind(this.goBack, this));
@@ -249,6 +250,7 @@ define([
                     Common.NotificationCenter.on('showerror',                       _.bind(this.onError, this));
                     Common.NotificationCenter.on('editing:disable',                 _.bind(this.onEditingDisable, this));
                     Common.NotificationCenter.on('doc:mode-apply',                  _.bind(this.onDocModeApply, this));
+                    Common.NotificationCenter.on('plugins:ready',                   _.bind(this.onVeritlyPluginsReady, this));
 
                     this.isShowOpenDialog = false;
                     
@@ -3466,8 +3468,36 @@ define([
                     ready: this._isDocReady
                 });
                 if (!data || data.command !== 'veritly:park' && data.command !== 'veritly:open' &&
-                    data.command !== 'veritly:flush')
+                    data.command !== 'veritly:flush' && data.command !== 'veritly:tool')
                     return;
+                if (data.command === 'veritly:tool') {
+                    if (!this._veritlyPluginsReady) {
+                        if (this._veritlyPendingCommand) {
+                            Common.Gateway.internalMessage('veritly:tooled', {
+                                ok: false,
+                                error: 'ONLYOFFICE already has a pending editor tool'
+                            });
+                            return;
+                        }
+                        this._veritlyPendingCommand = data;
+                        return;
+                    }
+                    if (!window.g_asc_plugins) {
+                        Common.Gateway.internalMessage('veritly:tooled', {
+                            ok: false,
+                            error: 'ONLYOFFICE plugin host is unavailable'
+                        });
+                        return;
+                    }
+                    var targets = window.g_asc_plugins.onPluginEvent('onVeritlyTool', data.data);
+                    Common.Gateway.internalMessage('veritly:tool-dispatched', {
+                        targets: targets,
+                        initialized: targets.filter(function(guid) {
+                            return window.g_asc_plugins.runnedPluginsMap[guid].isInitReceive;
+                        })
+                    });
+                    return;
+                }
                 if (data.command === 'veritly:flush') {
                     if (!this.api.asc_isDocumentCanSave()) {
                         Common.Gateway.internalMessage('veritly:flushed', {});
@@ -3486,6 +3516,22 @@ define([
                     return;
                 }
                 this.onRefreshFile(data.data, this._veritlyParked);
+            },
+
+            onVeritlyPluginsReady: function() {
+                this._veritlyPluginsReady = true;
+                var pending = this._veritlyPendingCommand;
+                this._veritlyPendingCommand = undefined;
+                if (pending)
+                    this.onVeritlyCommand(pending);
+            },
+
+            onVeritlyTool: function(data) {
+                console.info('[veritly-onlyoffice:editor]', 'native Office API tool completed', data);
+                Common.Gateway.internalMessage('veritly:tooled', data || {
+                    ok: false,
+                    error: 'ONLYOFFICE tool did not return a result'
+                });
             },
 
             onRefreshFile: function(data, reopen) {

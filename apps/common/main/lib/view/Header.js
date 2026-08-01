@@ -118,22 +118,10 @@ define([
                                     '<div class="btn-slot" id="slot-btn-search"></div>' +
                                 '</div>' +
                                 '<div class="hedset">' +
-                                    '<div class="btn-slot" data-layout-name="header-user">' +
-                                        '<button type="button" class="btn btn-header slot-btn-user-name hidden">' +
-                                            '<div class="color-user-name"></div>' +
-                                        '</button>' +
-                                        '<div class="btn-current-user hidden">' +
-                                            '<div class="color-user-name"></div>' +
-                                        '</div>' +
-                                    '</div>' +
                                     '<div class="btn-slot" id="slot-btn-close"></div>' +
                                 '</div>' +
                             '</section>' +
                         '</section>';
-
-        var templateLeftBox = '<section class="logo">' +
-                                '<div id="header-logo"><i></i></div>' +
-                            '</section>';
 
             var templateTitleBox = '<section id="box-document-title">' +
                                 '<div class="extra"></div>' +
@@ -152,14 +140,6 @@ define([
                                     '<input id="title-doc-name" autofill="off" autocomplete="off" spellcheck="false"/></input>' +
                                 '</div>' +
                                 '<div class="hedset">' +
-                                    '<div class="btn-slot" data-layout-name="header-user">' +
-                                        '<button type="button" class="btn btn-header slot-btn-user-name hidden">' +
-                                            '<div class="color-user-name"></div>' +
-                                        '</button>' +
-                                        '<div class="btn-current-user hidden">' +
-                                            '<div class="color-user-name"></div>' +
-                                        '</div>' +
-                                    '</div>' +
                                     '<div class="btn-slot" id="slot-btn-close"></div>' +
                                 '</div>' +
                             '</section>';
@@ -864,20 +844,7 @@ define([
                 }
 
                 if ( role == 'left' && (!config || !config.isDesktopApp)) {
-                    $html = $(templateLeftBox);
-                    this.logo = $html.find('#header-logo');
-                    var logo = this.getSuitableLogo(this.branding, config);
-                    this.logo.toggleClass('logo-light', logo.isLight);
-                    if (this.branding && this.branding.logo && this.logo) {
-                        if (this.branding.logo.visible===false) {
-                            this.logo.addClass('hidden');
-                        } else if (this.branding.logo.image || this.branding.logo.imageDark || this.branding.logo.imageLight) {
-                            _logoImage = logo.image;
-                            this.logo.html('<img src="' + _logoImage + '" style="max-width:300px; max-height:20px; margin: 0;"/>');
-                            this.logo.css({'background-image': 'none', width: 'auto'});
-                            (this.branding.logo.url || this.branding.logo.url===undefined) && this.logo.addClass('link');
-                        }
-                    }
+                    $html = $();
 
                     return $html;
                 } else
@@ -934,23 +901,6 @@ define([
                     me.btnSearch.render($html.find('#slot-btn-search'));
 
                     if (!config.twoLevelHeader || config.compactHeader) {
-                        if (config.user.guest && config.canRenameAnonymous) {
-                            me.btnUserName = new Common.UI.Button({
-                                el: $html.findById('.slot-btn-user-name'),
-                                cls: 'btn-header',
-                                dataHint:'0',
-                                dataHintDirection: 'bottom',
-                                dataHintOffset: 'big',
-                                visible: true
-                            });
-                            me.btnUserName.cmpEl.removeClass('hidden');
-                        } else {
-                            me.elUserName = $html.find('.btn-current-user');
-                            me.elUserName.removeClass('hidden');
-                        }
-                        $btnUserName = $html.find('.color-user-name');
-                        me.setUserName(me.options.userName);
-
                         if ( config.canCloseEditor )
                             me.btnClose = createTitleButton('toolbar__icon icon--inverse btn-close', $html.findById('#slot-btn-close'), false, 'bottom', 'big');
                     }
@@ -1038,24 +988,6 @@ define([
                     setTimeout(function() { me.setDocTitle(me.documentCaption); }, 50);
 
                     me.options.wopi && $labelDocName.attr('maxlength', me.options.wopi.FileNameMaxLength);
-
-                    if (config.user.guest && config.canRenameAnonymous) {
-                        me.btnUserName = new Common.UI.Button({
-                            el: $html.findById('.slot-btn-user-name'),
-                            cls: 'btn-header',
-                            dataHint:'0',
-                            dataHintDirection: 'bottom',
-                            dataHintOffset: 'big',
-                            visible: true
-                        });
-                        me.btnUserName.cmpEl.removeClass('hidden');
-                    }
-                    else {
-                        me.elUserName = $html.find('.btn-current-user');
-                        me.elUserName.removeClass('hidden');
-                    }
-                    $btnUserName = $html.find('.color-user-name');
-                    me.setUserName(me.options.userName);
 
                     if ( config.canCloseEditor )
                         me.btnClose = createTitleButton('toolbar__icon icon--inverse btn-close', $html.findById('#slot-btn-close'), false, 'left', '10, 10');
