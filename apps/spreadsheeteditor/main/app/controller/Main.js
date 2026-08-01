@@ -3898,7 +3898,14 @@ define([
                         });
                         return;
                     }
-                    window.g_asc_plugins.onPluginEvent('onVeritlyProjectionFlush');
+                    var targets = window.g_asc_plugins.onPluginEvent('onVeritlyProjectionFlush');
+                    if (!targets.length) {
+                        Common.Gateway.internalMessage('veritly:projected', {
+                            ok: false,
+                            key: this.api.documentId,
+                            error: 'ONLYOFFICE chart projection plugin is unavailable'
+                        });
+                    }
                     return;
                 }
                 if (data.command === 'veritly:park') {
