@@ -227,7 +227,7 @@ define([
                     }
                 }
 
-                if (!(config.customization && config.customization.toolbarHideFileName) && (!config.twoLevelHeader || config.compactHeader)) {
+                if (!config.compactHeader && !(config.customization && config.customization.toolbarHideFileName) && !config.twoLevelHeader) {
                     var basis = parseFloat($parent.css('padding-left') || 0) + parseFloat($parent.css('padding-right') || 0) + parseInt($labelDocName.css('min-width') || 50); // 2px - box-shadow
                     config.isCrypted && (basis += 20);
                     $parent.css('flex-basis', Math.ceil(basis) + 'px');
@@ -853,6 +853,9 @@ define([
                         tipUsers: this.labelCoUsersDescr,
                         textShare: this.textShare
                     }));
+
+                    if (config.compactHeader)
+                        $html.find('#box-doc-name').hide();
 
                     if ( !$labelDocName ) {
                         $labelDocName = $html.find('#rib-doc-name');
